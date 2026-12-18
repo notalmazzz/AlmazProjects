@@ -317,6 +317,7 @@ function Noxus:CreateWindow(cfg)
         Size = UDim2.new(0, 0, 0, 0),
         BackgroundColor3 = Theme.Panel,
         BorderSizePixel = 0,
+        Active = true,
         Visible = false,
         ZIndex = 2000,
     }, gui)
@@ -828,7 +829,11 @@ function Noxus:CreateDropdown(cfg)
     local col = ResolveCol(self)
     if not col or not win then return end
 
-    local options = cfg.Options or {}
+    local options = {}
+    for _, v in ipairs(cfg.Options or {}) do
+        table.insert(options, v)
+    end
+
     local multiple = cfg.MultipleOptions or false
     local selected = {}
 
@@ -899,7 +904,9 @@ function Noxus:CreateDropdown(cfg)
         btn.Text = Display() .. "  v"
         local list = GetList()
         if cfg.Flag then win.Flags[cfg.Flag] = list end
-        if fire and cfg.Callback then task.spawn(function() cfg.Callback(list) end) end
+        if fire and cfg.Callback then
+            task.spawn(function() cfg.Callback(list) end)
+        end
     end
 
     btn.MouseButton1Click:Connect(function()
@@ -926,6 +933,7 @@ function Noxus:CreateDropdown(cfg)
         if y + height > vp.Y - 10 then
             y = abs.Y - height - 2
         end
+
         ov.Position = UDim2.fromOffset(x, y)
         ov.Size = UDim2.fromOffset(width, height)
         ov.Visible = true
@@ -947,35 +955,52 @@ function Noxus:CreateDropdown(cfg)
             Parent = listFrame,
         })
 
-        for _, opt in ipairs(options) do
-            local ob = New("TextButton", {
+        if #options == 0 then
+            local empty = New("TextLabel", {
                 Size = UDim2.new(1, 0, 0, 22),
-                BackgroundColor3 = selected[opt] and Theme.ElementHi or Theme.Panel,
-                Text = "  " .. tostring(opt),
-                TextColor3 = selected[opt] and Theme.Accent2 or Theme.Text,
+                BackgroundTransparency = 1,
+                Text = "No players",
+                TextColor3 = Theme.Dim,
                 Font = Enum.Font.Gotham,
                 TextSize = 11,
-                TextXAlignment = Enum.TextXAlignment.Left,
-                AutoButtonColor = false,
                 Parent = listFrame,
             })
-            Corner(ob, 4)
-            ob.MouseButton1Click:Connect(function()
-                if multiple then
-                    selected[opt] = not selected[opt]
-                    ob.BackgroundColor3 = selected[opt] and Theme.ElementHi or Theme.Panel
-                    ob.TextColor3 = selected[opt] and Theme.Accent2 or Theme.Text
-                    FireChange(true)
-                else
-                    selected = { [opt] = true }
-                    FireChange(true)
-                    win:CloseDropdown()
-                end
-            end)
+        else
+            for _, opt in ipairs(options) do
+                local isSel = selected[opt] == true
+                local ob = New("TextButton", {
+                    Size = UDim2.new(1, 0, 0, 22),
+                    BackgroundColor3 = isSel and Theme.ElementHi or Theme.Panel,
+                    Text = (multiple and (isSel and "  [+] " or "  [ ] ") or "  ") .. tostring(opt),
+                    TextColor3 = isSel and Theme.Accent2 or Theme.Text,
+                    Font = Enum.Font.Gotham,
+                    TextSize = 11,
+                    TextXAlignment = Enum.TextXAlignment.Left,
+                    AutoButtonColor = false,
+                    Parent = listFrame,
+                })
+                Corner(ob, 4)
+
+                ob.MouseButton1Click:Connect(function()
+                    if multiple then
+                        selected[opt] = not selected[opt]
+                        local now = selected[opt] == true
+                        ob.BackgroundColor3 = now and Theme.ElementHi or Theme.Panel
+                        ob.TextColor3 = now and Theme.Accent2 or Theme.Text
+                        ob.Text = (now and "  [+] " or "  [ ] ") .. tostring(opt)
+                        FireChange(true)
+                    else
+                        selected = { [opt] = true }
+                        FireChange(true)
+                        win:CloseDropdown()
+                    end
+                end)
+            end
         end
     end)
 
     if cfg.Flag then win.Flags[cfg.Flag] = GetList() end
+
     RegisterElement(win, self, cfg.Name or "Dropdown", row, cfg.Flag, function(v)
         if type(v) == "table" then
             selected = {}
@@ -989,10 +1014,25 @@ function Noxus:CreateDropdown(cfg)
         end
     end)
 
-    return {
+    local dropdownObj = {
         Frame = row,
-        Refresh = function(self, newOptions, keepCurrent)
-            options = newOptions or options
+        Refresh = function(selfOrOpts, maybeOpts, maybeKeep)
+            local newOptions, keepCurrent
+            if type(selfOrOpts) == "table" and selfOrOpts ~= options then
+                newOptions = selfOrOpts
+                keepCurrent = maybeOpts
+            else
+                newOptions = maybeOpts or selfOrOpts
+                keepCurrent = maybeKeep
+            end
+
+            if type(newOptions) == "table" then
+                options = {}
+                for _, v in ipairs(newOptions) do
+                    table.insert(options, v)
+                end
+            end
+
             if not keepCurrent then
                 selected = {}
                 InitSelected(cfg.CurrentOption)
@@ -1006,6 +1046,7 @@ function Noxus:CreateDropdown(cfg)
                     selected[options[1]] = true
                 end
             end
+
             btn.Text = Display() .. "  v"
             local list = GetList()
             if cfg.Flag then win.Flags[cfg.Flag] = list end
@@ -1015,6 +1056,7 @@ function Noxus:CreateDropdown(cfg)
             end
         end,
     }
+    return dropdownObj
 end
 
 function Noxus:CreateButton(cfg)
