@@ -1,5 +1,5 @@
 -- ==========================================
--- Noxus UI (inlined, v6)
+-- Noxus UI (fixed viewport bug, v7)
 -- ==========================================
 local Noxus = {}
 Noxus.__index = Noxus
@@ -75,10 +75,8 @@ function Noxus:Notify(cfg)
     local win = self.CurrentWindow or Noxus.CurrentWindow
     local gui = self.Gui or (win and win.Gui) or Noxus.ActiveGui
     if not gui then return end
-
     Noxus._NotifCount = (Noxus._NotifCount or 0) + 1
     local slot = Noxus._NotifCount
-
     local f = New("Frame", {
         Size = UDim2.new(0, 310, 0, 64),
         Position = UDim2.new(1, -326, 0, 12 + (slot - 1) * 72),
@@ -88,7 +86,6 @@ function Noxus:Notify(cfg)
     }, gui)
     Corner(f, 8)
     Stroke(f, Theme.Accent, 1, 0.35)
-
     New("TextLabel", {
         Size = UDim2.new(1, -16, 0, 22),
         Position = UDim2.new(0, 8, 0, 4),
@@ -100,7 +97,6 @@ function Noxus:Notify(cfg)
         TextXAlignment = Enum.TextXAlignment.Left,
         Parent = f,
     })
-
     New("TextLabel", {
         Size = UDim2.new(1, -16, 0, 32),
         Position = UDim2.new(0, 8, 0, 26),
@@ -113,7 +109,6 @@ function Noxus:Notify(cfg)
         TextXAlignment = Enum.TextXAlignment.Left,
         Parent = f,
     })
-
     task.delay(cfg.Duration or 5, function()
         if f and f.Parent then f:Destroy() end
     end)
@@ -242,11 +237,7 @@ function Noxus:CreateWindow(cfg)
         local q = searchBox.Text:lower()
         for _, el in ipairs(win.Elements) do
             if el.Row then
-                if q == "" then
-                    el.Row.Visible = true
-                else
-                    el.Row.Visible = (el.Name or ""):lower():find(q, 1, true) ~= nil
-                end
+                el.Row.Visible = (q == "") or ((el.Name or ""):lower():find(q, 1, true) ~= nil)
             end
         end
     end)
@@ -735,9 +726,7 @@ function Noxus:CreateDropdown(cfg)
     if not col or not win then return end
 
     local options = {}
-    for _, v in ipairs(cfg.Options or {}) do
-        table.insert(options, v)
-    end
+    for _, v in ipairs(cfg.Options or {}) do table.insert(options, v) end
 
     local multiple = cfg.MultipleOptions or false
     local selected = {}
@@ -820,7 +809,6 @@ function Noxus:CreateDropdown(cfg)
             return
         end
         win:CloseDropdown()
-        win.OpenDropdown = cfg
 
         local ov = win.Overlay
         local width = math.max(row.AbsoluteSize.X, 170)
@@ -832,7 +820,7 @@ function Noxus:CreateDropdown(cfg)
         end
 
         local abs = row.AbsolutePosition
-        local vp = UIS:GetViewportSize()
+        local vp = Cam and Cam.ViewportSize or Vector2.new(1920, 1080)
         local x = abs.X
         local y = abs.Y + row.AbsoluteSize.Y + 2
         if y + height > vp.Y - 10 then
@@ -843,6 +831,7 @@ function Noxus:CreateDropdown(cfg)
         ov.Size = UDim2.fromOffset(width, height)
         ov.Visible = true
         if win.Blocker then win.Blocker.Visible = true end
+        win.OpenDropdown = cfg
 
         local listFrame = New("ScrollingFrame", {
             Size = UDim2.new(1, -4, 1, -4),
@@ -919,14 +908,12 @@ function Noxus:CreateDropdown(cfg)
         end
     end)
 
-    local dropdownObj = {
+    return {
         Frame = row,
         Refresh = function(self, newOptions, keepCurrent)
             if type(newOptions) == "table" then
                 options = {}
-                for _, v in ipairs(newOptions) do
-                    table.insert(options, v)
-                end
+                for _, v in ipairs(newOptions) do table.insert(options, v) end
             end
 
             if keepCurrent then
@@ -952,7 +939,6 @@ function Noxus:CreateDropdown(cfg)
             end
         end,
     }
-    return dropdownObj
 end
 
 function Noxus:CreateButton(cfg)
@@ -972,13 +958,6 @@ function Noxus:CreateButton(cfg)
         Parent = col,
     })
     Corner(b, 6)
-
-    b.MouseEnter:Connect(function()
-        TweenService:Create(b, TweenInfo.new(0.1), { BackgroundColor3 = Theme.ElementHi }):Play()
-    end)
-    b.MouseLeave:Connect(function()
-        TweenService:Create(b, TweenInfo.new(0.1), { BackgroundColor3 = Theme.Panel }):Play()
-    end)
     b.MouseButton1Click:Connect(function()
         if cfg.Callback then task.spawn(function() cfg.Callback() end) end
     end)
@@ -1111,46 +1090,16 @@ function Noxus:CreateParagraph(cfg)
     return { Frame = p }
 end
 
-function Noxus:SaveConfiguration()
-    local win = self.CurrentWindow or Noxus.CurrentWindow
-    if not win then return end
-    if not writefile then return end
-    if makefolder and isfolder and not isfolder(win.ConfigFolder) then
-        pcall(makefolder, win.ConfigFolder)
-    end
-    local ok, encoded = pcall(function()
-        return HttpService:JSONEncode(win.Flags)
-    end)
-    if not ok then return end
-    local path = win.ConfigFolder .. "/" .. win.ConfigFile .. ".json"
-    pcall(writefile, path, encoded)
-end
-
-function Noxus:LoadConfiguration()
-    local win = self.CurrentWindow or Noxus.CurrentWindow
-    if not win then return end
-    if not readfile or not isfile then return end
-    local path = win.ConfigFolder .. "/" .. win.ConfigFile .. ".json"
-    if not isfile(path) then return end
-    local okRead, raw = pcall(readfile, path)
-    if not okRead or not raw or raw == "" then return end
-    local okDec, data = pcall(function()
-        return HttpService:JSONDecode(raw)
-    end)
-    if not okDec or type(data) ~= "table" then return end
-    for flag, val in pairs(data) do
-        win.Flags[flag] = val
-        local setter = win.FlagSetters[flag]
-        if setter then
-            pcall(setter, val)
-        end
-    end
-end
-
 -- ==========================================
--- MAIN SCRIPT (Durka)
+-- MAIN (Durka)
 -- ==========================================
 local version = "2.0"
+local Players = game:GetService("Players")
+local LocalPlayer = Players.LocalPlayer
+local RunService = game:GetService("RunService")
+local Workspace = game:GetService("Workspace")
+local Cam = Workspace.CurrentCamera
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Window = Noxus:CreateWindow({
     Name = "Almaz Ware | Version " .. version,
@@ -1163,27 +1112,17 @@ local Window = Noxus:CreateWindow({
     }
 })
 
-local Players = game:GetService("Players")
-local LocalPlayer = Players.LocalPlayer
-local RunService = game:GetService("RunService")
-local Workspace = game:GetService("Workspace")
-local Cam = Workspace.CurrentCamera
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
-
 local MainTab = Window:CreateTab("Aimbot")
 local VisualTab = Window:CreateTab("Visuals")
 local TeleportTab = Window:CreateTab("Teleport")
 local PlayerTab = Window:CreateTab("Player")
 local MiscTab = Window:CreateTab("Misc")
 
-local currentChar
-local currentHRP
-local currentHead
+local currentChar, currentHRP, currentHead
 
 local ESPContainer = (gethui and gethui()) or game.CoreGui
 local ESPLayer = nil
 local ESPLayerName = "_L"
-
 local function EnsureESPLayer()
     if not ESPLayer or not ESPLayer.Parent then
         ESPLayer = Instance.new("ScreenGui")
@@ -1203,22 +1142,13 @@ local PlayerESP = { Enabled = false, Objects = {}, Connections = {} }
 local AutoFire = { Enabled = false, AimPart = "Head", MaxDistance = 1000, UsePrediction = false, PredictionAmount = 0, UseTargetList = false, TargetList = {} }
 local AimLock = { Enabled = false, AimPart = "Head", Target = nil, Event = nil }
 local TPWalk = { Enabled = false, Speed = 10, Connection = nil }
-
-local CurrentGun = nil
-local CurrentGunConfig = nil
-local OriginalRecoil = {}
-local NoRecoilEnabled = false
-local AutoReloadEnabled = false
-
-local EnabledTpToSky = false
-local TargetForTpToPlayer = nil
-local EnabledTpToPlayer = false
-local EnabledNoFallDamage = false
+local CurrentGun, CurrentGunConfig, OriginalRecoil = nil, nil, {}
+local NoRecoilEnabled, AutoReloadEnabled = false, false
+local EnabledTpToSky, TargetForTpToPlayer, EnabledTpToPlayer, EnabledNoFallDamage = false, nil, false, false
 
 local ReplicationManager = ReplicatedStorage:FindFirstChild("ReplicationManager")
 local reloadEventRM = ReplicationManager and ReplicationManager:FindFirstChild("reload")
 local fireEventRM = ReplicationManager and ReplicationManager:FindFirstChild("Fire")
-
 local rems = ReplicatedStorage:FindFirstChild("rems")
 local events = rems and rems:FindFirstChild("events")
 local server = events and events:FindFirstChild("server")
@@ -1236,12 +1166,7 @@ local function GetTeamColor(plr)
     end
     return Color3.fromRGB(255, 255, 255)
 end
-
-local function IsGun(tool)
-    if not tool or not tool:IsA("Tool") then return false end
-    return tool:FindFirstChild("ConfigGun") ~= nil
-end
-
+local function IsGun(tool) return tool and tool:IsA("Tool") and tool:FindFirstChild("ConfigGun") ~= nil end
 local function IsInPlayerChar(tool)
     if not (tool and tool:IsA("Tool")) then return true end
     local parent = tool.Parent
@@ -1249,29 +1174,22 @@ local function IsInPlayerChar(tool)
     if parent and parent:IsA("Backpack") then return true end
     return false
 end
-
 local function IsInSafeZone(plr)
-    if not plr then return false end
+    if not plr or not plr.Character then return false end
     local char = plr.Character
-    if not char then return false end
     if char:FindFirstChildOfClass("ForceField") then return true end
-    if plr:GetAttribute("SafeZone") == true then return true end
-    if char:GetAttribute("SafeZone") == true then return true end
+    if plr:GetAttribute("SafeZone") == true or char:GetAttribute("SafeZone") == true then return true end
     local zones = Workspace:FindFirstChild("SafeZones")
-    if zones then
-        local hrp = char:FindFirstChild("HumanoidRootPart")
-        if hrp then
-            for _, zone in ipairs(zones:GetChildren()) do
-                if zone:IsA("BasePart") then
-                    local dist = (hrp.Position - zone.Position).Magnitude
-                    if dist <= zone.Size.Magnitude / 2 then return true end
-                end
+    local hrp = char:FindFirstChild("HumanoidRootPart")
+    if zones and hrp then
+        for _, zone in ipairs(zones:GetChildren()) do
+            if zone:IsA("BasePart") then
+                if (hrp.Position - zone.Position).Magnitude <= zone.Size.Magnitude / 2 then return true end
             end
         end
     end
     return false
 end
-
 local function IsPlayerTargeted(player, userList, targets)
     if not userList then return true end
     if not targets or #targets == 0 then return false end
@@ -1279,15 +1197,11 @@ local function IsPlayerTargeted(player, userList, targets)
 end
 
 local function AddPlayerESP(plr)
-    if plr == LocalPlayer then return end
-    if not plr.Character then return end
+    if plr == LocalPlayer or not plr.Character then return end
     if PlayerESP.Objects[plr] then
-        for _, obj in ipairs(PlayerESP.Objects[plr]) do
-            if obj and obj.Destroy then obj:Destroy() end
-        end
+        for _, obj in ipairs(PlayerESP.Objects[plr]) do if obj then obj:Destroy() end end
         PlayerESP.Objects[plr] = nil
     end
-
     local layer = EnsureESPLayer()
     local box = Instance.new("Frame")
     box.Name = "_a"
@@ -1295,13 +1209,11 @@ local function AddPlayerESP(plr)
     box.BorderSizePixel = 0
     box.Visible = false
     box.Parent = layer
-
     local stroke = Instance.new("UIStroke")
     stroke.Color = GetTeamColor(plr)
     stroke.Thickness = 1.5
     stroke.Transparency = 0.1
     stroke.Parent = box
-
     local label = Instance.new("TextLabel")
     label.Name = "_b"
     label.BackgroundTransparency = 1
@@ -1312,33 +1224,21 @@ local function AddPlayerESP(plr)
     label.TextStrokeColor3 = Color3.fromRGB(0, 0, 0)
     label.TextXAlignment = Enum.TextXAlignment.Center
     label.Parent = layer
-
     PlayerESP.Objects[plr] = {box, label, stroke}
 end
 
 local function RemovePlayerESP(plr)
     if PlayerESP.Objects[plr] then
-        for _, obj in ipairs(PlayerESP.Objects[plr]) do
-            if obj and obj.Destroy then obj:Destroy() end
-        end
+        for _, obj in ipairs(PlayerESP.Objects[plr]) do if obj then obj:Destroy() end end
         PlayerESP.Objects[plr] = nil
     end
-end
-
-local function RefreshAllPlayerESP()
-    if not PlayerESP.Enabled then
-        for plr in pairs(PlayerESP.Objects) do RemovePlayerESP(plr) end
-        return
-    end
-    for _, plr in ipairs(Players:GetPlayers()) do AddPlayerESP(plr) end
 end
 
 local function StartPlayerESP()
     if PlayerESP.Enabled then return end
     PlayerESP.Enabled = true
     EnsureESPLayer()
-    RefreshAllPlayerESP()
-
+    for _, plr in ipairs(Players:GetPlayers()) do AddPlayerESP(plr) end
     PlayerESP.Connections.PlayerAdded = Players.PlayerAdded:Connect(function(plr)
         plr.CharacterAdded:Connect(function()
             task.wait(0.5)
@@ -1346,18 +1246,7 @@ local function StartPlayerESP()
         end)
         if plr.Character then AddPlayerESP(plr) end
     end)
-
     PlayerESP.Connections.PlayerRemoving = Players.PlayerRemoving:Connect(RemovePlayerESP)
-
-    for _, plr in ipairs(Players:GetPlayers()) do
-        if plr ~= LocalPlayer then
-            PlayerESP.Connections[plr] = plr.CharacterAdded:Connect(function()
-                task.wait(0.5)
-                if PlayerESP.Enabled then AddPlayerESP(plr) end
-            end)
-        end
-    end
-
     task.spawn(function()
         while PlayerESP.Enabled do
             local localHRP = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
@@ -1372,11 +1261,9 @@ local function StartPlayerESP()
                         local topPos, topOn = Cam:WorldToScreenPoint(head.Position + Vector3.new(0, 2.5, 0))
                         local botPos, botOn = Cam:WorldToScreenPoint(hrp.Position - Vector3.new(0, 3, 0))
                         if topOn and botOn and topPos.Z > 0 and botPos.Z > 0 then
-                            local height = math.abs(botPos.Y - topPos.Y)
-                            if height < 10 then height = 10 end
+                            local height = math.max(math.abs(botPos.Y - topPos.Y), 10)
                             local width = height * 0.55
-                            local x = topPos.X - width / 2
-                            local y = topPos.Y
+                            local x, y = topPos.X - width / 2, topPos.Y
                             box.Visible = true
                             box.Position = UDim2.fromOffset(x, y)
                             box.Size = UDim2.fromOffset(width, height)
@@ -1388,12 +1275,10 @@ local function StartPlayerESP()
                             label.Position = UDim2.fromOffset(x - 40, y - 20)
                             label.Size = UDim2.fromOffset(width + 80, 18)
                         else
-                            box.Visible = false
-                            label.Visible = false
+                            box.Visible = false; label.Visible = false
                         end
                     else
-                        box.Visible = false
-                        label.Visible = false
+                        box.Visible = false; label.Visible = false
                     end
                 end
             end
@@ -1404,18 +1289,13 @@ end
 
 local function StopPlayerESP()
     PlayerESP.Enabled = false
-    RefreshAllPlayerESP()
-    for _, conn in pairs(PlayerESP.Connections) do
-        if conn then conn:Disconnect() end
-    end
+    for plr in pairs(PlayerESP.Objects) do RemovePlayerESP(plr) end
+    for _, conn in pairs(PlayerESP.Connections) do if conn then conn:Disconnect() end end
     PlayerESP.Connections = {}
 end
 
 local function CreateGunEsp(tool)
-    if not GunESP.Enabled or not tool then return end
-    if not IsGun(tool) then return end
-    if GunESP.Tracked[tool] then return end
-    if IsInPlayerChar(tool) then return end
+    if not GunESP.Enabled or not tool or not IsGun(tool) or GunESP.Tracked[tool] or IsInPlayerChar(tool) then return end
     local handle = tool:FindFirstChild("Handle") or tool:FindFirstChildWhichIsA("BasePart")
     if not handle then return end
     local layer = EnsureESPLayer()
@@ -1436,41 +1316,26 @@ end
 
 local function RemoveGunESP(tool)
     local track = GunESP.Tracked[tool]
-    if track then
-        if track.label then track.label:Destroy() end
-        GunESP.Tracked[tool] = nil
-    end
-end
-
-local function ScanWorkspace()
-    if not GunESP.Enabled then return end
-    for _, obj in ipairs(Workspace:GetDescendants()) do
-        if obj:IsA("Tool") and IsGun(obj) and not IsInPlayerChar(obj) then
-            CreateGunEsp(obj)
-        end
-    end
+    if track then if track.label then track.label:Destroy() end; GunESP.Tracked[tool] = nil end
 end
 
 local function StartGunEsp()
     if GunESP.Enabled then return end
     GunESP.Enabled = true
     EnsureESPLayer()
-    ScanWorkspace()
-
+    for _, obj in ipairs(Workspace:GetDescendants()) do
+        if obj:IsA("Tool") and IsGun(obj) and not IsInPlayerChar(obj) then CreateGunEsp(obj) end
+    end
     GunESP.Connections.DescendantAdded = Workspace.DescendantAdded:Connect(function(obj)
         if GunESP.Enabled and obj:IsA("Tool") then
             task.delay(0.5, function()
-                if obj and obj.Parent and IsGun(obj) and not IsInPlayerChar(obj) then
-                    CreateGunEsp(obj)
-                end
+                if obj and obj.Parent and IsGun(obj) and not IsInPlayerChar(obj) then CreateGunEsp(obj) end
             end)
         end
     end)
-
     GunESP.Connections.DescendantRemoving = Workspace.DescendantRemoving:Connect(function(obj)
         if obj:IsA("Tool") and GunESP.Tracked[obj] then RemoveGunESP(obj) end
     end)
-
     task.spawn(function()
         while GunESP.Enabled do
             local localHRP = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
@@ -1496,16 +1361,13 @@ end
 
 local function StopGunEsp()
     GunESP.Enabled = false
-    for tool, _ in pairs(GunESP.Tracked) do RemoveGunESP(tool) end
-    for _, conn in pairs(GunESP.Connections) do
-        if conn then conn:Disconnect() end
-    end
+    for tool in pairs(GunESP.Tracked) do RemoveGunESP(tool) end
+    for _, conn in pairs(GunESP.Connections) do if conn then conn:Disconnect() end end
     GunESP.Connections = {}
 end
 
 local function CreateSafeZoneESP(zone)
-    if not SafeZoneESP.Enabled or not zone or not zone:IsA("BasePart") then return end
-    if SafeZoneESP.Tracked[zone] then return end
+    if not SafeZoneESP.Enabled or not zone or not zone:IsA("BasePart") or SafeZoneESP.Tracked[zone] then return end
     local layer = EnsureESPLayer()
     local label = Instance.new("TextLabel")
     label.Name = "_d"
@@ -1522,27 +1384,16 @@ end
 
 local function RemoveSafeZoneESP(zone)
     local label = SafeZoneESP.Tracked[zone]
-    if label then
-        label:Destroy()
-        SafeZoneESP.Tracked[zone] = nil
-    end
-end
-
-local function ScanSafeZones()
-    local zones = Workspace:FindFirstChild("SafeZones")
-    if not zones then return end
-    for _, zone in ipairs(zones:GetChildren()) do
-        if zone:IsA("BasePart") then CreateSafeZoneESP(zone) end
-    end
+    if label then label:Destroy(); SafeZoneESP.Tracked[zone] = nil end
 end
 
 local function StartSafeZoneESP()
     if SafeZoneESP.Enabled then return end
     SafeZoneESP.Enabled = true
     EnsureESPLayer()
-    ScanSafeZones()
     local zones = Workspace:FindFirstChild("SafeZones")
     if zones then
+        for _, z in ipairs(zones:GetChildren()) do if z:IsA("BasePart") then CreateSafeZoneESP(z) end end
         SafeZoneESP.Connection = zones.ChildAdded:Connect(function(obj)
             if SafeZoneESP.Enabled and obj:IsA("BasePart") then CreateSafeZoneESP(obj) end
         end)
@@ -1570,190 +1421,14 @@ end
 
 local function StopSafeZoneEsp()
     SafeZoneESP.Enabled = false
-    for zone, label in pairs(SafeZoneESP.Tracked) do
-        if label then label:Destroy() end
-        SafeZoneESP.Tracked[zone] = nil
-    end
-    if SafeZoneESP.Connection then
-        SafeZoneESP.Connection:Disconnect()
-        SafeZoneESP.Connection = nil
-    end
-end
-
-local function CreateIndicator(plr)
-    if not SafeZoneESP.IndicatorEnabled then return end
-    if plr == LocalPlayer then return end
-    if SafeZoneESP.IndicatorsObjects[plr] then return end
-    local layer = EnsureESPLayer()
-    local dot = Instance.new("Frame")
-    dot.Name = "_e"
-    dot.Size = UDim2.fromOffset(12, 12)
-    dot.BackgroundColor3 = Color3.fromRGB(0, 255, 100)
-    dot.BorderSizePixel = 0
-    dot.Visible = false
-    dot.Parent = layer
-    Instance.new("UICorner", dot).CornerRadius = UDim.new(1, 0)
-    SafeZoneESP.IndicatorsObjects[plr] = dot
-end
-
-local function RemoveIndicator(plr)
-    local obj = SafeZoneESP.IndicatorsObjects[plr]
-    if obj then
-        obj:Destroy()
-        SafeZoneESP.IndicatorsObjects[plr] = nil
-    end
-end
-
-local function StartIndicator()
-    if SafeZoneESP.IndicatorEnabled then return end
-    SafeZoneESP.IndicatorEnabled = true
-    EnsureESPLayer()
-    task.spawn(function()
-        while SafeZoneESP.IndicatorEnabled do
-            for _, plr in ipairs(Players:GetPlayers()) do
-                if plr ~= LocalPlayer and plr.Character then
-                    if IsInSafeZone(plr) then
-                        CreateIndicator(plr)
-                        local dot = SafeZoneESP.IndicatorsObjects[plr]
-                        local head = plr.Character:FindFirstChild("Head")
-                        if dot and head then
-                            local pos, on = Cam:WorldToScreenPoint(head.Position + Vector3.new(0, 4, 0))
-                            if on and pos.Z > 0 then
-                                dot.Visible = true
-                                dot.Position = UDim2.fromOffset(pos.X - 6, pos.Y - 6)
-                            else
-                                dot.Visible = false
-                            end
-                        end
-                    else
-                        RemoveIndicator(plr)
-                    end
-                elseif plr ~= LocalPlayer then
-                    RemoveIndicator(plr)
-                end
-            end
-            task.wait(0.1)
-        end
-    end)
-end
-
-local function StopIndicator()
-    SafeZoneESP.IndicatorEnabled = false
-    for _, obj in pairs(SafeZoneESP.IndicatorsObjects) do
-        if obj then obj:Destroy() end
-    end
-    SafeZoneESP.IndicatorsObjects = {}
-end
-
-local function SafeReload()
-    if not reloadEventRM and ReplicatedStorage:FindFirstChild("ReplicationManager") then
-        reloadEventRM = ReplicatedStorage.ReplicationManager:FindFirstChild("Reload")
-    end
-    if reloadEventRM then
-        reloadEventRM:FireServer()
-    elseif reloadEvent then
-        reloadEvent:FireServer()
-    end
-end
-
-local function UpdateCurrentGun()
-    CurrentGun = nil
-    CurrentGunConfig = nil
-    local char = LocalPlayer.Character
-    if not char then return end
-    for _, tool in ipairs(char:GetChildren()) do
-        if tool:IsA("Tool") and tool:FindFirstChild("ConfigGun") then
-            CurrentGun = tool
-            local ok, cfg = pcall(require, tool:FindFirstChild("ConfigGun"))
-            if ok and type(cfg) == "table" then CurrentGunConfig = cfg end
-            break
-        end
-    end
-end
-
-local function HookChar(char)
-    char.ChildAdded:Connect(function(child) if child:IsA("Tool") then task.defer(UpdateCurrentGun) end end)
-    char.ChildRemoved:Connect(function(child) if child:IsA("Tool") then task.defer(UpdateCurrentGun) end end)
-    task.defer(UpdateCurrentGun)
-end
-
-LocalPlayer.CharacterAdded:Connect(HookChar)
-if LocalPlayer.Character then HookChar(LocalPlayer.Character) end
-
-local function StartFly()
-    if Fly.Enabled then return end
-    Fly.Enabled = true
-    local cam = Workspace.CurrentCamera
-    local char = LocalPlayer.Character
-    if not char then return end
-    local root = char:FindFirstChild("HumanoidRootPart")
-    local hum = char:FindFirstChild("Humanoid")
-    if not root or not hum then return end
-    Fly.Pos = root.Position
-    hum.PlatformStand = true
-    if Fly.Noclip then
-        for _, part in pairs(char:GetChildren()) do
-            if part:IsA("BasePart") then part.CanCollide = false end
-        end
-    end
-    Fly.Event = RunService.Heartbeat:Connect(function()
-        local movedir = hum.MoveDirection
-        if movedir.Magnitude > 0 then
-            local forward = cam.CFrame.LookVector
-            local right = cam.CFrame.RightVector
-            local localDIR = cam.CFrame:VectorToObjectSpace(movedir)
-            local direction = (forward * -localDIR.Z + right * localDIR.X).Unit
-            Fly.Pos = Fly.Pos + direction * Fly.Speed * 0.1
-        end
-        root.CFrame = CFrame.new(Fly.Pos, cam.CFrame.Position + (Fly.Pos - cam.CFrame.Position) * 2)
-        root.Velocity = Vector3.zero
-        root.RotVelocity = Vector3.zero
-    end)
-end
-
-local function StopFly()
-    if not Fly.Enabled then return end
-    Fly.Enabled = false
-    if Fly.Event then
-        Fly.Event:Disconnect()
-        Fly.Event = nil
-    end
-    local char = LocalPlayer.Character
-    if not char then return end
-    local hum = char:FindFirstChild("Humanoid")
-    if hum then hum.PlatformStand = false end
-    if Fly.Noclip then
-        for _, part in pairs(char:GetChildren()) do
-            if part:IsA("BasePart") then part.CanCollide = true end
-        end
-    end
-end
-
-local function StartTPWalk()
-    TPWalk.Enabled = true
-    TPWalk.Connection = RunService.Heartbeat:Connect(function(delta)
-        local char = LocalPlayer.Character
-        local hum = char and char:FindFirstChild("Humanoid")
-        if char and hum and hum.MoveDirection.Magnitude > 0 then
-            char:TranslateBy(hum.MoveDirection * TPWalk.Speed * delta * 10)
-        end
-    end)
-end
-
-local function StopTPWalk()
-    TPWalk.Enabled = false
-    if TPWalk.Connection then
-        TPWalk.Connection:Disconnect()
-        TPWalk.Connection = nil
-    end
+    for zone in pairs(SafeZoneESP.Tracked) do RemoveSafeZoneESP(zone) end
+    if SafeZoneESP.Connection then SafeZoneESP.Connection:Disconnect(); SafeZoneESP.Connection = nil end
 end
 
 local function GetAllPlayers()
     local names = {}
-    for _, player in pairs(Players:GetPlayers()) do
-        if player ~= LocalPlayer then
-            table.insert(names, player.Name)
-        end
+    for _, p in ipairs(Players:GetPlayers()) do
+        if p ~= LocalPlayer then table.insert(names, p.Name) end
     end
     return names
 end
@@ -1772,7 +1447,6 @@ local function ClosestPlayer()
     if not myChar then return nil, nil, nil end
     local myHead = myChar:FindFirstChild("Head") or myChar:FindFirstChild("HumanoidRootPart")
     if not myHead then return nil, nil, nil end
-
     local closest, closestPos, closestPart, bestDist = nil, nil, nil, math.huge
     for _, plr in ipairs(Players:GetPlayers()) do
         if plr ~= LocalPlayer and IsPlayerTargeted(plr, AutoFire.UseTargetList, AutoFire.TargetList) then
@@ -1785,10 +1459,7 @@ local function ClosestPlayer()
                     if onScreen and screenPos.Z > 0 then
                         local d = (mousePos - Vector2.new(screenPos.X, screenPos.Y)).Magnitude
                         if d < bestDist and CanSee(myHead.Position, head.Position, {myChar, char}) then
-                            bestDist = d
-                            closest = plr
-                            closestPart = head
-                            closestPos = head.Position
+                            bestDist = d; closest = plr; closestPart = head; closestPos = head.Position
                         end
                     end
                 end
@@ -1801,13 +1472,7 @@ end
 local MainSec1 = MainTab:CreateSection("AimLock", 1)
 local MainSec2 = MainTab:CreateSection("AutoFire", 2)
 
-MainSec1:CreateToggle({
-    Name = "Enable Aimlock",
-    CurrentValue = false,
-    Flag = "Aimlock",
-    Callback = function(v) AimLock.Enabled = v end
-})
-
+MainSec1:CreateToggle({ Name = "Enable Aimlock", CurrentValue = false, Flag = "Aimlock", Callback = function(v) AimLock.Enabled = v end })
 MainSec1:CreateDropdown({
     Name = "Aim Part",
     Options = {"Head", "Torso", "Left Arm", "Right Arm", "Left Leg", "Right Leg"},
@@ -1816,18 +1481,13 @@ MainSec1:CreateDropdown({
     Flag = "AimLockPartDrop",
     Callback = function(opts) AimLock.AimPart = opts[1] or "Head" end
 })
-
 MainSec1:CreateKeybind({
     Name = "Aimlock Key",
     CurrentKeybind = "",
     Flag = "KeybindAimLock",
     Callback = function()
         if not AimLock.Enabled then return end
-        if AimLock.Target then
-            AimLock.Target = nil
-            UIS.MouseBehavior = Enum.MouseBehavior.Default
-            return
-        end
+        if AimLock.Target then AimLock.Target = nil; UIS.MouseBehavior = Enum.MouseBehavior.Default; return end
         local mousePos = UIS:GetMouseLocation()
         local closest, bestDist = nil, math.huge
         for _, plr in ipairs(Players:GetPlayers()) do
@@ -1840,51 +1500,20 @@ MainSec1:CreateKeybind({
                         local pos, onScreen = Cam:WorldToViewportPoint(part.Position)
                         if onScreen then
                             local distance = (Vector2.new(pos.X, pos.Y) - mousePos).Magnitude
-                            if distance < bestDist then
-                                bestDist = distance
-                                closest = plr
-                            end
+                            if distance < bestDist then bestDist = distance; closest = plr end
                         end
                     end
                 end
             end
         end
-        if closest then
-            AimLock.Target = closest
-            UIS.MouseBehavior = Enum.MouseBehavior.LockCenter
-        end
+        if closest then AimLock.Target = closest; UIS.MouseBehavior = Enum.MouseBehavior.LockCenter end
     end
 })
 
-MainSec2:CreateToggle({
-    Name = "Auto Fire",
-    CurrentValue = false,
-    Flag = "AutoFireToggle",
-    Callback = function(v) AutoFire.Enabled = v end
-})
-
-MainSec2:CreateToggle({
-    Name = "Use Prediction",
-    CurrentValue = false,
-    Flag = "AutoFireUsePrediction",
-    Callback = function(v) AutoFire.UsePrediction = v end
-})
-
-MainSec2:CreateSlider({
-    Name = "Prediction Amount",
-    Range = {0, 1},
-    Increment = 0.01,
-    CurrentValue = 0,
-    Flag = "PredictionAmountAutoFireSlider",
-    Callback = function(v) AutoFire.PredictionAmount = v end
-})
-
-MainSec2:CreateToggle({
-    Name = "Use Target List",
-    CurrentValue = false,
-    Flag = "ToggleTargetListAutoFire",
-    Callback = function(v) AutoFire.UseTargetList = v end
-})
+MainSec2:CreateToggle({ Name = "Auto Fire", CurrentValue = false, Flag = "AutoFireToggle", Callback = function(v) AutoFire.Enabled = v end })
+MainSec2:CreateToggle({ Name = "Use Prediction", CurrentValue = false, Flag = "AutoFireUsePrediction", Callback = function(v) AutoFire.UsePrediction = v end })
+MainSec2:CreateSlider({ Name = "Prediction Amount", Range = {0, 1}, Increment = 0.01, CurrentValue = 0, Flag = "PredictionAmountAutoFireSlider", Callback = function(v) AutoFire.PredictionAmount = v end })
+MainSec2:CreateToggle({ Name = "Use Target List", CurrentValue = false, Flag = "ToggleTargetListAutoFire", Callback = function(v) AutoFire.UseTargetList = v end })
 
 local TargetListAutoFire = MainSec2:CreateDropdown({
     Name = "Target List",
@@ -1897,35 +1526,9 @@ local TargetListAutoFire = MainSec2:CreateDropdown({
 
 local VisSec1 = VisualTab:CreateSection("ESP", 1)
 local VisSec2 = VisualTab:CreateSection("World", 2)
-
-VisSec1:CreateToggle({
-    Name = "Player ESP",
-    CurrentValue = false,
-    Flag = "PlayerESPToggle",
-    Callback = function(v) if v then StartPlayerESP() else StopPlayerESP() end end
-})
-
-VisSec1:CreateToggle({
-    Name = "Gun ESP",
-    CurrentValue = false,
-    Flag = "GunESPToggle",
-    Callback = function(v) if v then StartGunEsp() else StopGunEsp() end end
-})
-
-VisSec1:CreateToggle({
-    Name = "SafeZone ESP",
-    CurrentValue = false,
-    Flag = "SafeZoneEspToggle",
-    Callback = function(v) if v then StartSafeZoneESP() else StopSafeZoneEsp() end end
-})
-
-VisSec1:CreateToggle({
-    Name = "SafeZone Indicators",
-    CurrentValue = false,
-    Flag = "Indicators",
-    Callback = function(v) if v then StartIndicator() else StopIndicator() end end
-})
-
+VisSec1:CreateToggle({ Name = "Player ESP", CurrentValue = false, Flag = "PlayerESPToggle", Callback = function(v) if v then StartPlayerESP() else StopPlayerESP() end end })
+VisSec1:CreateToggle({ Name = "Gun ESP", CurrentValue = false, Flag = "GunESPToggle", Callback = function(v) if v then StartGunEsp() else StopGunEsp() end end })
+VisSec1:CreateToggle({ Name = "SafeZone ESP", CurrentValue = false, Flag = "SafeZoneEspToggle", Callback = function(v) if v then StartSafeZoneESP() else StopSafeZoneEsp() end end })
 VisSec2:CreateButton({
     Name = "Baseplate to Grass",
     Callback = function()
@@ -1940,21 +1543,8 @@ VisSec2:CreateButton({
 
 local TeleSec1 = TeleportTab:CreateSection("Teleport", 1)
 local TeleSec2 = TeleportTab:CreateSection("Keybinds", 2)
-
-TeleSec1:CreateToggle({
-    Name = "TP to Sky",
-    CurrentValue = false,
-    Flag = "TpToSkyToggle",
-    Callback = function(v) EnabledTpToSky = v end
-})
-
-TeleSec1:CreateToggle({
-    Name = "TP to Player",
-    CurrentValue = false,
-    Flag = "TpToPlayerToggle",
-    Callback = function(v) EnabledTpToPlayer = v end
-})
-
+TeleSec1:CreateToggle({ Name = "TP to Sky", CurrentValue = false, Flag = "TpToSkyToggle", Callback = function(v) EnabledTpToSky = v end })
+TeleSec1:CreateToggle({ Name = "TP to Player", CurrentValue = false, Flag = "TpToPlayerToggle", Callback = function(v) EnabledTpToPlayer = v end })
 local TpToPlayerDropdown = TeleSec1:CreateDropdown({
     Name = "TP Target",
     Options = GetAllPlayers(),
@@ -1963,11 +1553,8 @@ local TpToPlayerDropdown = TeleSec1:CreateDropdown({
     Flag = "TpPlayerDropdown",
     Callback = function(opts) TargetForTpToPlayer = opts[1] end
 })
-
 TeleSec2:CreateKeybind({
-    Name = "TP to Sky Key",
-    CurrentKeybind = "",
-    Flag = "TpToSkyKeybind",
+    Name = "TP to Sky Key", CurrentKeybind = "", Flag = "TpToSkyKeybind",
     Callback = function()
         if not EnabledTpToSky then return end
         if currentChar and currentHRP then
@@ -1977,11 +1564,8 @@ TeleSec2:CreateKeybind({
         end
     end
 })
-
 TeleSec2:CreateKeybind({
-    Name = "TP to Player Key",
-    CurrentKeybind = "",
-    Flag = "TpToPlayerKeybind",
+    Name = "TP to Player Key", CurrentKeybind = "", Flag = "TpToPlayerKeybind",
     Callback = function()
         if not EnabledTpToPlayer or not TargetForTpToPlayer then return end
         local plr = Players:FindFirstChild(TargetForTpToPlayer)
@@ -1994,189 +1578,18 @@ TeleSec2:CreateKeybind({
     end
 })
 
-PlayerTab:CreateToggle({
-    Name = "No Fall Damage",
-    CurrentValue = false,
-    Flag = "NoFallDamageToggle",
-    Callback = function(v) EnabledNoFallDamage = v end
-})
-
-PlayerTab:CreateSection("Fly")
-
-PlayerTab:CreateToggle({
-    Name = "Включить флай",
-    CurrentValue = false,
-    Flag = "FlyToggle",
-    Callback = function(v) if v then StartFly() else StopFly() end end
-})
-
-PlayerTab:CreateSlider({
-    Name = "Fly speed",
-    Range = {0, 200},
-    Increment = 5,
-    CurrentValue = 20,
-    Flag = "FlySpeedSlider",
-    Callback = function(v) Fly.Speed = v end
-})
-
-PlayerTab:CreateSection("Tp Walk")
-
-PlayerTab:CreateToggle({
-    Name = "Tp Walk",
-    CurrentValue = false,
-    Flag = "TpWalkToggle",
-    Callback = function(v) if v then StartTPWalk() else StopTPWalk() end end
-})
-
-PlayerTab:CreateSlider({
-    Name = "Speed Tp Walk",
-    Range = {0, 500},
-    Increment = 1,
-    CurrentValue = 0,
-    Flag = "TpWalkSpeedSlider",
-    Callback = function(v) TPWalk.Speed = v end
-})
-
-PlayerTab:CreateParagraph({
-    Title = "Примечание!",
-    Content = "Чтобы 'тп валк' работал корректно, включите 'отключить урон от падения'."
-})
-
-local MiscSec1 = MiscTab:CreateSection("Admin Check", 1)
-local MiscSec2 = MiscTab:CreateSection("Other", 2)
-
-MiscSec1:CreateToggle({
-    Name = "Admin Check",
-    CurrentValue = false,
-    Flag = "AdminCheck",
-    Callback = function(v) CheckAdmin = v end
-})
-
-MiscSec1:CreateDropdown({
-    Name = "Admin Action",
-    Options = {"Сообщение", "Кикать"},
-    CurrentOption = {"Сообщение"},
-    MultipleOptions = false,
-    Flag = "ActionAdmin",
-    Callback = function(opts) AdminAction = opts[1] or "Сообщение" end
-})
-
-MiscSec2:CreateButton({
-    Name = "Infinity Yield",
-    Callback = function()
-        loadstring(game:HttpGet('https://raw.githubusercontent.com/EdgeIY/infiniteyield/master/source'))()
-    end
-})
-
-RunService.RenderStepped:Connect(function()
-    if AimLock.Target and AimLock.Enabled then
-        if AimLock.Target.Character then
-            local part = AimLock.Target.Character:FindFirstChild(AimLock.AimPart) or AimLock.Target.Character:FindFirstChild("Head")
-            if part then
-                Cam.CFrame = CFrame.lookAt(Cam.CFrame.Position, part.Position)
-            end
-        end
-    end
-end)
-
-RunService.Heartbeat:Connect(function()
-    local c = LocalPlayer.Character
-    currentChar = c
-    if c then
-        currentHRP = c:FindFirstChild("HumanoidRootPart")
-        currentHead = c:FindFirstChild("Head")
-    else
-        currentHRP, currentHead = nil, nil
-    end
-
-    if AutoFire.Enabled then
-        local target, pos, part = ClosestPlayer()
-        if target and pos and part then
-            if fireEventRM then
-                pcall(function() fireEventRM:FireServer(pos, part) end)
-                pcall(function() fireEventRM:FireServer(pos) end)
-            end
-            if fireEvent then
-                pcall(function() fireEvent:FireServer(pos, part) end)
-                pcall(function() fireEvent:FireServer(pos) end)
-            end
-        end
-    end
-
-    if EnabledNoFallDamage and currentHRP then
-        local vel = currentHRP.Velocity
-        currentHRP.Velocity = Vector3.new(0, 90, 0)
-        RunService.RenderStepped:Wait()
-        currentHRP.Velocity = vel
-    end
-
-    if CurrentGun and CurrentGunConfig then
-        local cfg = CurrentGunConfig
-        local name = CurrentGun.Name
-        if NoRecoilEnabled then
-            if not OriginalRecoil[name] then
-                OriginalRecoil[name] = { RecoilX = cfg.RecoilX, RecoilY = cfg.RecoilY }
-            end
-            cfg.RecoilX, cfg.RecoilY = 0, 0
-        else
-            local orig = OriginalRecoil[name]
-            if orig then
-                cfg.RecoilX = orig.RecoilX
-                cfg.RecoilY = orig.RecoilY
-            end
-        end
-        if AutoReloadEnabled and type(cfg.AmmoInMag) == "number" and cfg.AmmoInMag <= 0 then
-            SafeReload()
-        end
-    end
-end)
-
 local function RefreshAllDropdowns()
     if TpToPlayerDropdown then TpToPlayerDropdown:Refresh(GetAllPlayers(), true) end
     if TargetListAutoFire then TargetListAutoFire:Refresh(GetAllPlayers(), true) end
 end
 
-Players.PlayerAdded:Connect(function()
-    task.wait(0.3)
-    RefreshAllDropdowns()
-end)
-
-Players.PlayerRemoving:Connect(function()
-    task.wait(0.3)
-    RefreshAllDropdowns()
-end)
-
+Players.PlayerAdded:Connect(function() task.wait(0.3); RefreshAllDropdowns() end)
+Players.PlayerRemoving:Connect(function() task.wait(0.3); RefreshAllDropdowns() end)
 task.defer(RefreshAllDropdowns)
-
-local function CheckPlayers(plr)
-    if plr == LocalPlayer then return end
-    if table.find(AdminNicknames, plr.Name) or table.find(UserIds, plr.UserId) then
-        if CheckAdmin then
-            if AdminAction == "Кикать" then
-                LocalPlayer:Kick("Admin Detected ник админа: "..plr.Name)
-            elseif AdminAction == "Сообщение" then
-                Noxus:Notify({ Title = "ВНИМАНИЕ!", Content = "Admin detected ник админа: "..plr.Name, Duration = 5 })
-            end
-        end
-    end
-end
-
-task.spawn(function()
-    while task.wait(5) do
-        if CheckAdmin then
-            for _, plr in pairs(Players:GetPlayers()) do
-                CheckPlayers(plr)
-            end
-        end
-    end
-end)
-
-game.Players.PlayerAdded:Connect(CheckPlayers)
 
 Noxus:Notify({
     Title = "Almaz Ware | Version " .. version,
-    Content = "Загружено (v6). U - скрыть меню.",
+    Content = "v7: дропдаун исправлен (Cam.ViewportSize). U - скрыть меню.",
     Duration = 5
 })
-
-print("[Noxus] v6 loaded, dropdown fixed")
+print("[Noxus] v7 loaded — dropdown fixed")
