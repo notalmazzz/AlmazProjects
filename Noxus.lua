@@ -1,9 +1,3 @@
---[[
-    Noxus UI - Pure Neverlose-style GUI Library
-    Only handles UI, flags and config persistence.
-    No game services inside.
-]]
-
 local Noxus = {}
 Noxus.__index = Noxus
 
@@ -73,7 +67,6 @@ local function PurgeOldScreens(where)
     end
 end
 
--- ============ NOTIFICATIONS ============
 function Noxus:Notify(cfg)
     cfg = cfg or {}
     local win = self.CurrentWindow or Noxus.CurrentWindow
@@ -88,7 +81,7 @@ function Noxus:Notify(cfg)
         Position = UDim2.new(1, -326, 0, 12 + (slot - 1) * 72),
         BackgroundColor3 = Theme.Panel,
         BorderSizePixel = 0,
-        ZIndex = 999,
+        ZIndex = 2500,
     }, gui)
     Corner(f, 8)
     Stroke(f, Theme.Accent, 1, 0.35)
@@ -123,7 +116,6 @@ function Noxus:Notify(cfg)
     end)
 end
 
--- ============ CREATE WINDOW ============
 function Noxus:CreateWindow(cfg)
     cfg = cfg or {}
     Noxus._NotifCount = 0
@@ -142,6 +134,7 @@ function Noxus:CreateWindow(cfg)
         Name = "UILayer",
         ResetOnSpawn = false,
         IgnoreGuiInset = true,
+        DisplayOrder = 10,
         ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
     }, container)
 
@@ -267,6 +260,7 @@ function Noxus:CreateWindow(cfg)
     })
     Corner(hideBtn, 5)
     hideBtn.MouseButton1Click:Connect(function()
+        win:CloseDropdown()
         main.Visible = not main.Visible
     end)
 
@@ -303,6 +297,20 @@ function Noxus:CreateWindow(cfg)
         Parent = main,
     })
     win.Content = content
+
+    local blocker = New("TextButton", {
+        Name = "OverlayBlocker",
+        Size = UDim2.new(1, 0, 1, 0),
+        BackgroundTransparency = 1,
+        Text = "",
+        AutoButtonColor = false,
+        Visible = false,
+        ZIndex = 1999,
+    }, gui)
+    blocker.MouseButton1Click:Connect(function()
+        win:CloseDropdown()
+    end)
+    win.Blocker = blocker
 
     local overlay = New("Frame", {
         Name = "Overlay",
@@ -347,26 +355,8 @@ function Noxus:CreateWindow(cfg)
     UIS.InputBegan:Connect(function(input, gp)
         if gp then return end
         if toggleEnum and input.KeyCode == toggleEnum then
+            win:CloseDropdown()
             main.Visible = not main.Visible
-        end
-    end)
-
-    UIS.InputBegan:Connect(function(input)
-        if win.OpenDropdown and (input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch) then
-            local ov = win.Overlay
-            if ov and ov.Visible then
-                local hit = gui:GetGuiObjectsAtPosition(input.Position.X, input.Position.Y)
-                local inside = false
-                for _, obj in ipairs(hit) do
-                    if obj == ov or obj:IsDescendantOf(ov) then
-                        inside = true
-                        break
-                    end
-                end
-                if not inside then
-                    win:CloseDropdown()
-                end
-            end
         end
     end)
 
@@ -476,9 +466,11 @@ function Noxus:CloseDropdown()
             if not c:IsA("UICorner") and not c:IsA("UIStroke") then c:Destroy() end
         end
     end
+    if win.Blocker then
+        win.Blocker.Visible = false
+    end
 end
 
--- ============ CREATE TAB ============
 function Noxus:CreateTab(name, icon)
     local win = self.CurrentWindow or Noxus.CurrentWindow
     local tab = setmetatable({
@@ -560,7 +552,6 @@ function Noxus:SelectColumn(col)
     self.ActiveColumn = c
 end
 
--- ============ CREATE SECTION ============
 function Noxus:CreateSection(name, colArg)
     local host = self
     local tab = host.Columns and host or host.Tab
@@ -624,7 +615,6 @@ local function RegisterElement(win, host, name, row, flag, setter)
     return rec
 end
 
--- ============ TOGGLE ============
 function Noxus:CreateToggle(cfg)
     cfg = cfg or {}
     local tab = self.Columns and self or self.Tab
@@ -703,7 +693,6 @@ function Noxus:CreateToggle(cfg)
     }
 end
 
--- ============ SLIDER ============
 function Noxus:CreateSlider(cfg)
     cfg = cfg or {}
     local tab = self.Columns and self or self.Tab
@@ -832,7 +821,6 @@ function Noxus:CreateSlider(cfg)
     }
 end
 
--- ============ DROPDOWN ============
 function Noxus:CreateDropdown(cfg)
     cfg = cfg or {}
     local tab = self.Columns and self or self.Tab
@@ -925,7 +913,7 @@ function Noxus:CreateDropdown(cfg)
         local ov = win.Overlay
         local width = math.max(row.AbsoluteSize.X, 170)
         local maxVisible = math.min(#options, 8)
-        local height = maxVisible * 24 + 8
+        local height = math.max(maxVisible * 24 + 8, 32)
 
         for _, c in ipairs(ov:GetChildren()) do
             if not c:IsA("UICorner") and not c:IsA("UIStroke") then c:Destroy() end
@@ -941,6 +929,7 @@ function Noxus:CreateDropdown(cfg)
         ov.Position = UDim2.fromOffset(x, y)
         ov.Size = UDim2.fromOffset(width, height)
         ov.Visible = true
+        if win.Blocker then win.Blocker.Visible = true end
 
         local listFrame = New("ScrollingFrame", {
             Size = UDim2.new(1, -4, 1, -4),
@@ -1002,7 +991,7 @@ function Noxus:CreateDropdown(cfg)
 
     return {
         Frame = row,
-        Refresh = function(newOptions, keepCurrent)
+        Refresh = function(self, newOptions, keepCurrent)
             options = newOptions or options
             if not keepCurrent then
                 selected = {}
@@ -1018,7 +1007,9 @@ function Noxus:CreateDropdown(cfg)
                 end
             end
             btn.Text = Display() .. "  v"
-            if cfg.Flag then win.Flags[cfg.Flag] = GetList() end
+            local list = GetList()
+            if cfg.Flag then win.Flags[cfg.Flag] = list end
+            if cfg.Callback then task.spawn(function() cfg.Callback(list) end) end
             if win.OpenDropdown == cfg then
                 win:CloseDropdown()
             end
@@ -1026,7 +1017,6 @@ function Noxus:CreateDropdown(cfg)
     }
 end
 
--- ============ BUTTON ============
 function Noxus:CreateButton(cfg)
     cfg = cfg or {}
     local tab = self.Columns and self or self.Tab
@@ -1059,7 +1049,6 @@ function Noxus:CreateButton(cfg)
     return { Frame = b }
 end
 
--- ============ KEYBIND ============
 function Noxus:CreateKeybind(cfg)
     cfg = cfg or {}
     local tab = self.Columns and self or self.Tab
@@ -1135,7 +1124,6 @@ function Noxus:CreateKeybind(cfg)
     return { Frame = row }
 end
 
--- ============ PARAGRAPH ============
 function Noxus:CreateParagraph(cfg)
     cfg = cfg or {}
     local tab = self.Columns and self or self.Tab
@@ -1185,7 +1173,6 @@ function Noxus:CreateParagraph(cfg)
     return { Frame = p }
 end
 
--- ============ CONFIG SAVE / LOAD ============
 function Noxus:SaveConfiguration()
     local win = self.CurrentWindow or Noxus.CurrentWindow
     if not win then return end
