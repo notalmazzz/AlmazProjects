@@ -1,20 +1,17 @@
 --[[
     Noxus UI - Pure Neverlose-style GUI Library
     Only handles UI, flags and config persistence.
-    No game services (Lighting, ReplicatedStorage, Players, RunService) inside.
-    All game logic must stay in the main script and be triggered via Callback.
+    No game services inside.
 ]]
 
 local Noxus = {}
 Noxus.__index = Noxus
 
--- Only UI-related services
 local UIS = game:GetService("UserInputService")
 local TweenService = game:GetService("TweenService")
 local HttpService = game:GetService("HttpService")
 local CoreGui = game:GetService("CoreGui")
 
--- Theme colors (dark Neverlose-like palette)
 local Theme = {
     Bg        = Color3.fromRGB(15, 15, 19),
     Sidebar   = Color3.fromRGB(19, 19, 24),
@@ -29,7 +26,6 @@ local Theme = {
     Stroke    = Color3.fromRGB(38, 38, 50),
 }
 
--- Resolve hidden container for GUI (executor specific, UI-only)
 local function GetContainer()
     if gethui then
         local ok, h = pcall(gethui)
@@ -44,7 +40,6 @@ local function GetContainer()
     return CoreGui
 end
 
--- Add rounded corners
 local function Corner(obj, r)
     local c = Instance.new("UICorner")
     c.CornerRadius = UDim.new(0, r or 6)
@@ -52,7 +47,6 @@ local function Corner(obj, r)
     return c
 end
 
--- Add border stroke
 local function Stroke(obj, color, thick, trans)
     local s = Instance.new("UIStroke")
     s.Color = color or Theme.Stroke
@@ -63,12 +57,20 @@ local function Stroke(obj, color, thick, trans)
     return s
 end
 
--- Create instance with props
 local function New(class, props, parent)
     local o = Instance.new(class)
     for k, v in pairs(props or {}) do o[k] = v end
     if parent then o.Parent = parent end
     return o
+end
+
+local function PurgeOldScreens(where)
+    if not where then return end
+    for _, c in ipairs(where:GetChildren()) do
+        if c:IsA("ScreenGui") and (c.Name == "UILayer" or c.Name == "Config") then
+            pcall(function() c:Destroy() end)
+        end
+    end
 end
 
 -- ============ NOTIFICATIONS ============
@@ -125,8 +127,17 @@ end
 function Noxus:CreateWindow(cfg)
     cfg = cfg or {}
     Noxus._NotifCount = 0
+    Noxus.CurrentWindow = nil
+    Noxus.ActiveGui = nil
 
     local container = GetContainer()
+    PurgeOldScreens(container)
+    pcall(PurgeOldScreens, CoreGui)
+    local plr = game:GetService("Players").LocalPlayer
+    if plr and plr:FindFirstChild("PlayerGui") then
+        pcall(PurgeOldScreens, plr.PlayerGui)
+    end
+
     local gui = New("ScreenGui", {
         Name = "UILayer",
         ResetOnSpawn = false,
@@ -151,7 +162,6 @@ function Noxus:CreateWindow(cfg)
     Noxus.CurrentWindow = win
     Noxus.ActiveGui = gui
 
-    -- Main frame
     local main = New("Frame", {
         Name = "Surface",
         Size = UDim2.new(0, 820, 0, 500),
@@ -165,7 +175,6 @@ function Noxus:CreateWindow(cfg)
     Stroke(main, Theme.Stroke, 1, 0)
     win.Main = main
 
-    -- Top bar
     local top = New("Frame", {
         Size = UDim2.new(1, 0, 0, 42),
         BackgroundColor3 = Theme.TopBar,
@@ -186,7 +195,6 @@ function Noxus:CreateWindow(cfg)
         Parent = top,
     })
 
-    -- Save config button
     local saveBtn = New("TextButton", {
         Size = UDim2.new(0, 64, 0, 24),
         Position = UDim2.new(0, 185, 0.5, -12),
@@ -203,7 +211,6 @@ function Noxus:CreateWindow(cfg)
         Noxus:Notify({ Title = "Config", Content = "Saved: " .. win.ConfigFile, Duration = 3 })
     end)
 
-    -- Load config button
     local loadBtn = New("TextButton", {
         Size = UDim2.new(0, 64, 0, 24),
         Position = UDim2.new(0, 255, 0.5, -12),
@@ -220,7 +227,6 @@ function Noxus:CreateWindow(cfg)
         Noxus:Notify({ Title = "Config", Content = "Loaded: " .. win.ConfigFile, Duration = 3 })
     end)
 
-    -- Search box
     local searchBox = New("TextBox", {
         Size = UDim2.new(0, 150, 0, 24),
         Position = UDim2.new(0, 330, 0.5, -12),
@@ -249,7 +255,6 @@ function Noxus:CreateWindow(cfg)
         end
     end)
 
-    -- Hide button
     local hideBtn = New("TextButton", {
         Size = UDim2.new(0, 28, 0, 24),
         Position = UDim2.new(1, -38, 0.5, -12),
@@ -265,7 +270,6 @@ function Noxus:CreateWindow(cfg)
         main.Visible = not main.Visible
     end)
 
-    -- Sidebar
     local side = New("Frame", {
         Size = UDim2.new(0, 170, 1, -42),
         Position = UDim2.new(0, 0, 0, 42),
@@ -292,7 +296,6 @@ function Noxus:CreateWindow(cfg)
     })
     win.SideList = sideList
 
-    -- Content area
     local content = New("Frame", {
         Size = UDim2.new(1, -186, 1, -54),
         Position = UDim2.new(0, 180, 0, 46),
@@ -301,7 +304,6 @@ function Noxus:CreateWindow(cfg)
     })
     win.Content = content
 
-    -- Dropdown overlay
     local overlay = New("Frame", {
         Name = "Overlay",
         Size = UDim2.new(0, 0, 0, 0),
@@ -314,7 +316,6 @@ function Noxus:CreateWindow(cfg)
     Stroke(overlay, Theme.Stroke, 1, 0)
     win.Overlay = overlay
 
-    -- Drag support
     local dragging, dragStart, startPos
     top.InputBegan:Connect(function(i)
         if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then
@@ -335,7 +336,6 @@ function Noxus:CreateWindow(cfg)
         end
     end)
 
-    -- Toggle key
     local toggleEnum
     if typeof(win.ToggleKey) == "EnumItem" then
         toggleEnum = win.ToggleKey
@@ -351,21 +351,25 @@ function Noxus:CreateWindow(cfg)
         end
     end)
 
-    -- Close dropdown on outside click
     UIS.InputBegan:Connect(function(input)
         if win.OpenDropdown and (input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch) then
-            local pos = input.Position
             local ov = win.Overlay
             if ov and ov.Visible then
-                local ap, as = ov.AbsolutePosition, ov.AbsoluteSize
-                if not (pos.X >= ap.X and pos.X <= ap.X + as.X and pos.Y >= ap.Y and pos.Y <= ap.Y + as.Y) then
+                local hit = gui:GetGuiObjectsAtPosition(input.Position.X, input.Position.Y)
+                local inside = false
+                for _, obj in ipairs(hit) do
+                    if obj == ov or obj:IsDescendantOf(ov) then
+                        inside = true
+                        break
+                    end
+                end
+                if not inside then
                     win:CloseDropdown()
                 end
             end
         end
     end)
 
-    -- Local key system (UI-only, no HTTP)
     if cfg.KeySystem == true and cfg.KeySettings then
         local ks = cfg.KeySettings
         local valid = ks.Key
@@ -386,7 +390,6 @@ function Noxus:CreateWindow(cfg)
         end
 
         if saved ~= "" and IsValid(saved) then
-            -- already unlocked
         else
             main.Visible = false
             local gate = New("Frame", {
@@ -463,7 +466,6 @@ function Noxus:CreateWindow(cfg)
     return win
 end
 
--- Close open dropdown
 function Noxus:CloseDropdown()
     local win = self.CurrentWindow or Noxus.CurrentWindow
     if not win then return end
@@ -553,7 +555,6 @@ function Noxus:CreateTab(name, icon)
     return tab
 end
 
--- Select active column (1 = left, 2 = right)
 function Noxus:SelectColumn(col)
     local c = (col == 2 or col == "right") and 2 or 1
     self.ActiveColumn = c
@@ -608,14 +609,12 @@ function Noxus:CreateSection(name, colArg)
     }, { __index = Noxus })
 end
 
--- Resolve target column
 local function ResolveCol(host)
     if host.Column then return host.Column end
     if host.Columns then return host.Columns[host.ActiveColumn or 1] end
     return nil
 end
 
--- Register element for search and config
 local function RegisterElement(win, host, name, row, flag, setter)
     local rec = { Name = name, Row = row, Flag = flag, Set = setter }
     table.insert(win.Elements, rec)
@@ -854,7 +853,7 @@ function Noxus:CreateDropdown(cfg)
         elseif type(init) == "string" then
             if table.find(options, init) then selected[init] = true end
         end
-        if not next(selected) and options[1] then
+        if (not multiple) and (not next(selected)) and options[1] then
             selected[options[1]] = true
         end
     end
@@ -1014,10 +1013,15 @@ function Noxus:CreateDropdown(cfg)
                     if table.find(options, k) and v then newSel[k] = true end
                 end
                 selected = newSel
-                if not next(selected) and options[1] then selected[options[1]] = true end
+                if (not multiple) and (not next(selected)) and options[1] then
+                    selected[options[1]] = true
+                end
             end
             btn.Text = Display() .. "  v"
             if cfg.Flag then win.Flags[cfg.Flag] = GetList() end
+            if win.OpenDropdown == cfg then
+                win:CloseDropdown()
+            end
         end,
     }
 end
@@ -1218,7 +1222,6 @@ function Noxus:LoadConfiguration()
     end
 end
 
--- Get / Set flags programmatically
 function Noxus:GetFlag(flag)
     local win = self.CurrentWindow or Noxus.CurrentWindow
     if not win then return nil end
